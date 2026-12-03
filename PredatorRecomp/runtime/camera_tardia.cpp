@@ -22,6 +22,7 @@
 // FCRECOMP_CAMTARDIA=0 desliga (para comparar). FCRECOMP_CAMTARDIALOG=1 anota os passos adiantados; =2 a ordem do
 // passo (FCRECOMP_CAMSEQT=segundos depois da 1a mira, padrao 4; FCRECOMP_CAMSEQVIGIA=1 vigia quem le os angulos).
 #include "guest.h"
+#include "desempenho.h"
 #include "perf.h"
 #include <windows.h>
 #include <cmath>
@@ -43,7 +44,9 @@ namespace
     uint32_t FloatBits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
     float Graus180(float a) { while (a > 180.0f) a -= 360.0f; while (a < -180.0f) a += 360.0f; return a; }
 
-    const bool g_ligado = !getenv("FCRECOMP_CAMTARDIA") || atoi(getenv("FCRECOMP_CAMTARDIA")) != 0;
+    // FCRECOMP_CAMTARDIA=0 ou a opcao perf_camera_sem_atraso (janela F2 > DESEMPENHO, vale na hora; desempenho.h). Desligar
+    // no meio nao deixa nada somado: a mira (CameraTardiaGiro) sempre desfaz o giro adiantado.
+    bool Ligado() { return desemp::CameraSemAtraso(); }
     const int g_log = getenv("FCRECOMP_CAMTARDIALOG") ? atoi(getenv("FCRECOMP_CAMTARDIALOG")) : 0;
 
 #ifdef PREDATOR_EDITOR
@@ -120,7 +123,7 @@ GUEST_DECLARE_ORIGINAL(SUB_PERSONAGENS);
 GUEST_FUNC(SUB_PERSONAGENS)
 {
     if ((uint32_t)Lr(ctx) == LR_PERSONAGENS) { QuadroNaHoraEsperar(); QuadroPassoComecou(); }   // le o mouse o mais perto possivel da troca
-    if (g_ligado && (uint32_t)Lr(ctx) == LR_PERSONAGENS)
+    if ((uint32_t)Lr(ctx) == LR_PERSONAGENS && Ligado())
     {
         Desfazer();   // a mira do passo anterior nao rodou: tira o que ficou (as contagens continuam para a mira)
         // so com o jogador como o jogo o deixou no fim do passo anterior (mesmo objeto, nada mexeu nos angulos depois)
@@ -216,7 +219,8 @@ GUEST_FUNC(CAM_ANGULOS)
     if (SeqLigada())
         CamSeqMarca("camera", lr), Log("[camseq] camera de %08X thread %lu cam %08X fonte %08X (jogador%+d) ang %.4f %.4f %.4f pilha%s", lr, GetCurrentThreadId(), cam, fonte, (int)(fonte - t_jogador),
             BitsFloat(R32(cam + 16)), BitsFloat(R32(cam + 20)), BitsFloat(R32(cam + 24)), Pilha(Gpr32(ctx, 1)).c_str());
-    if (!g_ligado || lr != LR_PASSO4 || !t_miraRodou || !t_jogador) return;
+    if (lr == LR_PASSO4 && !Ligado()) { t_conhecido = false; t_miraRodou = false; return; }   // religar comeca do zero
+    if (lr != LR_PASSO4 || !t_miraRodou || !t_jogador) return;
     t_miraRodou = false;
     const uint32_t j = t_jogador;
     if (std::fabs(t_gx) + std::fabs(t_gy) > 1e-4f)

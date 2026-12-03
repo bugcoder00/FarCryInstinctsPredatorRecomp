@@ -13,6 +13,7 @@
 #include "controles.h"
 #include "guest.h"
 #include "opcoes.h"
+#include "desempenho.h"
 #include "tema.h"
 #include "xenos_draw.h"
 #include <windows.h>
@@ -25,6 +26,7 @@
 
 HWND GetGameWindow();   // gpu.cpp
 void TrapacasAbrirJanela();   // abaixo
+void DesempenhoAbrirJanela();   // abaixo (botao DESEMPENHO)
 
 namespace
 {
@@ -36,6 +38,7 @@ namespace
         ID_MIRA = 129, ID_MIRA_VALOR = 130,   // tamanho da mira: barra na linha seguinte (mira.cpp le a cada atualizacao do HUD)
         ID_AUDIO = 131,                       // botao AUDIO: abre a janela de audio (audio_janela.cpp)
         ID_SAVESTATE = 132,                   // botao SAVE STATE: abre a janela do save state (abaixo; save_state.cpp)
+        ID_DESEMPENHO = 133,                  // botao DESEMPENHO: as mudancas de desempenho da 1.0.1 (abaixo; desempenho.h)
     };
     constexpr int N_LISTAS = ID_FPS - ID_ESCALA + 1;
     constexpr int LARGURA = 660, Y0 = 44, PASSO = 32;
@@ -53,12 +56,12 @@ namespace
 
     HWND Criar(HWND pai, const wchar_t* classe, const wchar_t* texto, DWORD estilo, int x, int y, int w, int h, int id)
     {
-        if (id == ID_VSYNC || id == ID_HDR || id == ID_FALSO || id == ID_MOSTRARFPS || id == ID_FECHAR || id == ID_TRAPACAS || id == ID_AUDIO || id == ID_SAVESTATE) estilo |= BS_OWNERDRAW;
+        if (id == ID_VSYNC || id == ID_HDR || id == ID_FALSO || id == ID_MOSTRARFPS || id == ID_FECHAR || id == ID_TRAPACAS || id == ID_AUDIO || id == ID_SAVESTATE || id == ID_DESEMPENHO) estilo |= BS_OWNERDRAW;
         HWND c = CreateWindowExW(0, classe, texto, WS_CHILD | WS_VISIBLE | estilo, S(x), S(y), S(w), S(h), pai,
                                  (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
         SendMessageW(c, WM_SETFONT, (WPARAM)g_fonte, TRUE);
         if (!wcscmp(classe, WC_COMBOBOXW)) tema::ListaEscura(c);
-        if (id == ID_FECHAR || id == ID_TRAPACAS || id == ID_AUDIO || id == ID_SAVESTATE) tema::AcompanharMouse(c);
+        if (id == ID_FECHAR || id == ID_TRAPACAS || id == ID_AUDIO || id == ID_SAVESTATE || id == ID_DESEMPENHO) tema::AcompanharMouse(c);
         return c;
     }
 
@@ -215,6 +218,7 @@ namespace
 #ifndef PREDATOR_EDITOR   // save state so no jogo (save_state.cpp)
         Criar(j, L"BUTTON", L"SAVE STATE", WS_TABSTOP, 16 + 2 * (150 + 10), y + 176, 150, 36, ID_SAVESTATE);
 #endif
+        Criar(j, L"BUTTON", TR(L"DESEMPENHO", L"PERFORMANCE"), WS_TABSTOP, 16, y + 222, 150, 36, ID_DESEMPENHO);
         Criar(j, L"BUTTON", TR(L"FECHAR", L"CLOSE"), WS_TABSTOP, LARGURA - 16 - 140, y + 176, 140, 36, ID_FECHAR);
         Habilitar(j);
     }
@@ -259,6 +263,7 @@ namespace
             if (id == ID_TRAPACAS && (HIWORD(wp) == BN_CLICKED || HIWORD(wp) == BN_DOUBLECLICKED)) { TrapacasAbrirJanela(); return 0; }
             if (id == ID_AUDIO && (HIWORD(wp) == BN_CLICKED || HIWORD(wp) == BN_DOUBLECLICKED)) { AudioAbrirJanela(); return 0; }
             if (id == ID_SAVESTATE && (HIWORD(wp) == BN_CLICKED || HIWORD(wp) == BN_DOUBLECLICKED)) { SaveStateAbrirJanela(); return 0; }
+            if (id == ID_DESEMPENHO && (HIWORD(wp) == BN_CLICKED || HIWORD(wp) == BN_DOUBLECLICKED)) { DesempenhoAbrirJanela(); return 0; }
             if (id == ID_FECHAR || id == IDCANCEL || id == IDOK) { DestroyWindow(j); return 0; }
             break;
         }
@@ -347,7 +352,7 @@ namespace
             registrada = true;
         }
         // tamanho da area de dentro: as 10 listas, a caixa da sincronia, a dica e o botao
-        RECT area{ 0, 0, S(LARGURA), S(Y0 + (N_LISTAS + 2) * PASSO + 176 + 36 + 16) };   // + as linhas do campo de visao e da mira
+        RECT area{ 0, 0, S(LARGURA), S(Y0 + (N_LISTAS + 2) * PASSO + 222 + 36 + 16) };   // + as linhas do campo de visao e da mira e a 2a fila de botoes
         const DWORD estilo = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
         AdjustWindowRect(&area, estilo, FALSE);
         HWND j = CreateWindowExW(WS_EX_TOPMOST, L"PredatorVideo", TR(L"Opções - Far Cry Instincts Predator", L"Options - Far Cry Instincts Predator"),
@@ -807,4 +812,158 @@ void SaveStateAbrirJanela()
     std::lock_guard lock(g_abrir);
     if (HWND j = sst::g_janelaS) { ShowWindow(j, SW_RESTORE); SetForegroundWindow(j); return; }
     std::thread(sst::Rodar).detach();
+}
+
+// ------------------------------------------------------------------ janela de desempenho (botao DESEMPENHO da janela F2)
+// As mudancas de desempenho da 1.0.1 uma a uma (desempenho.h; as mesmas caixas da aba OUTROS do launcher), para quem
+// joga comparar no proprio PC: as seis primeiras valem na hora (lidas a cada uso), as duas ultimas ao abrir o jogo.
+// Cada troca vai para o opcoes.ini e para o log ("[desempenho]"); render.cpp anota a cada 10 s o FPS e a variacao.
+namespace
+{
+    namespace desj
+    {
+        enum : int { ID_CAIXA = 400, ID_DESC = 420, ID_AVISO = 440, ID_FECHAR_D = 441, ID_TODAS = 442 };
+        constexpr int LARG = 840, Y0D = 100, PASSO_D = 66;
+        std::atomic<HWND> g_janelaD{ nullptr };
+        bool g_marca[desemp::N] = {};
+
+        HWND CriarD(HWND pai, const wchar_t* classe, const wchar_t* texto, DWORD estilo, int x, int y, int w, int h, int id)
+        {
+            if (!wcscmp(classe, L"BUTTON")) estilo |= BS_OWNERDRAW;
+            HWND c = CreateWindowExW(0, classe, texto, WS_CHILD | WS_VISIBLE | estilo, S(x), S(y), S(w), S(h), pai,
+                                     (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
+            SendMessageW(c, WM_SETFONT, (WPARAM)g_fonte, TRUE);
+            if (id == ID_FECHAR_D || id == ID_TODAS) tema::AcompanharMouse(c);
+            return c;
+        }
+
+        void Montar(HWND j)
+        {
+            CriarD(j, L"STATIC", desemp::Aviso(), SS_LEFT, 16, 42, LARG - 32, 52, ID_AVISO);
+            for (int i = 0; i < desemp::N; i++)
+            {
+                g_marca[i] = *desemp::Opcao(OpcoesAtuais(), i);
+                CriarD(j, L"BUTTON", desemp::Nome(i), WS_TABSTOP, 16, Y0D + i * PASSO_D, LARG - 32, 24, ID_CAIXA + i);
+                CriarD(j, L"STATIC", desemp::Descricao(i), SS_LEFT, 48, Y0D + i * PASSO_D + 25, LARG - 64, 40, ID_DESC + i);
+            }
+            const int y = Y0D + desemp::N * PASSO_D + 8;
+            CriarD(j, L"BUTTON", TR(L"LIGAR TODAS (1.0.1)", L"TURN ALL ON (1.0.1)"), WS_TABSTOP, 16, y, 240, 36, ID_TODAS);
+            CriarD(j, L"BUTTON", TR(L"FECHAR", L"CLOSE"), WS_TABSTOP, LARG - 16 - 140, y, 140, 36, ID_FECHAR_D);
+        }
+
+        void Trocar(HWND j, int i, bool v)
+        {
+            g_marca[i] = v;
+            *desemp::Opcao(OpcoesAtuais(), i) = v;
+            InvalidateRect(GetDlgItem(j, ID_CAIXA + i), nullptr, FALSE);
+            Log("[desempenho] janela F2: %s = %d%s", desemp::Chave(i), v ? 1 : 0, i >= desemp::N_NA_HORA ? " (vale na proxima vez que o jogo abrir)" : "");
+        }
+
+        LRESULT CALLBACK Proc(HWND j, UINT msg, WPARAM wp, LPARAM lp)
+        {
+            switch (msg)
+            {
+            case WM_CREATE: Montar(j); return 0;
+            case WM_COMMAND:
+            {
+                const int id = LOWORD(wp);
+                const bool clique = HIWORD(wp) == BN_CLICKED || HIWORD(wp) == BN_DOUBLECLICKED;
+                if (id >= ID_CAIXA && id < ID_CAIXA + desemp::N && clique) { Trocar(j, id - ID_CAIXA, !g_marca[id - ID_CAIXA]); Gravar(); return 0; }
+                if (id == ID_TODAS && clique)
+                {
+                    for (int i = 0; i < desemp::N; i++) if (!g_marca[i]) Trocar(j, i, true);
+                    Gravar();
+                    return 0;
+                }
+                if (id == ID_FECHAR_D || id == IDCANCEL || id == IDOK) { DestroyWindow(j); return 0; }
+                break;
+            }
+            case WM_CTLCOLORSTATIC:
+            {
+                const int id = GetDlgCtrlID((HWND)lp);
+                if (id == ID_AVISO) return tema::CorTexto((HDC)wp, tema::AMBAR);
+                return tema::CorTexto((HDC)wp, id >= ID_DESC && id < ID_DESC + desemp::N ? tema::TEXTO_FRACO : tema::TEXTO);
+            }
+            case WM_DRAWITEM:
+            {
+                auto* d = (const DRAWITEMSTRUCT*)lp;
+                if (d->CtlID >= ID_CAIXA && d->CtlID < ID_CAIXA + desemp::N) tema::DesenharCaixa(d, g_marca[d->CtlID - ID_CAIXA], g_fonte);
+                else tema::DesenharBotao(d, false, tema::FonteBotao());
+                return TRUE;
+            }
+            case WM_LBUTTONDOWN: SetFocus(j); return 0;
+            case WM_CTLCOLORBTN: return (LRESULT)tema::PincelFundo();
+            case WM_ERASEBKGND: return 1;
+            case WM_PAINT:
+            {
+                PAINTSTRUCT ps;
+                HDC dc = BeginPaint(j, &ps);
+                RECT r; GetClientRect(j, &r);
+                HDC mem = CreateCompatibleDC(dc);
+                HBITMAP bmp = CreateCompatibleBitmap(dc, r.right, r.bottom);
+                HGDIOBJ antes = SelectObject(mem, bmp);
+                FillRect(mem, &r, tema::PincelFundo());
+                tema::Secao(mem, S(16), S(12), r.right - S(16), TR(L"DESEMPENHO (TESTE)", L"PERFORMANCE (TEST)"));
+                BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
+                SelectObject(mem, antes);
+                DeleteObject(bmp); DeleteDC(mem);
+                EndPaint(j, &ps);
+                return 0;
+            }
+            case WM_CLOSE: DestroyWindow(j); return 0;
+            case WM_DESTROY:
+                g_janelaD = nullptr;
+                PostQuitMessage(0);
+                return 0;
+            }
+            return DefWindowProcW(j, msg, wp, lp);
+        }
+
+        void Rodar()
+        {
+            static bool registrada = false;
+            if (!registrada)
+            {
+                WNDCLASSW wc{};
+                wc.lpfnWndProc = Proc;
+                wc.hInstance = GetModuleHandleW(nullptr);
+                wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+                wc.hbrBackground = tema::PincelFundo();
+                wc.lpszClassName = L"PredatorDesempenho";
+                RegisterClassW(&wc);
+                registrada = true;
+            }
+            RECT area{ 0, 0, S(LARG), S(Y0D + desemp::N * PASSO_D + 8 + 36 + 16) };
+            const DWORD estilo = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+            AdjustWindowRect(&area, estilo, FALSE);
+            HWND j = CreateWindowExW(WS_EX_TOPMOST, L"PredatorDesempenho", TR(L"Desempenho - Far Cry Instincts Predator", L"Performance - Far Cry Instincts Predator"),
+                                     estilo, CW_USEDEFAULT, CW_USEDEFAULT, area.right - area.left, area.bottom - area.top,
+                                     nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+            if (!j) { Log("[video] a janela de desempenho nao abriu (erro %lu)", GetLastError()); return; }
+            Log("[video] janela de desempenho aberta");
+            g_janelaD = j;
+            AplicarIcone(j);
+            tema::TituloEscuro(j);
+            RECT r; GetWindowRect(j, &r);
+            const int w = r.right - r.left, h = r.bottom - r.top;
+            SetWindowPos(j, nullptr, (GetSystemMetrics(SM_CXSCREEN) - w) / 2 + S(40), std::max(0, (GetSystemMetrics(SM_CYSCREEN) - h) / 2 + S(40)), 0, 0,
+                         SWP_NOSIZE | SWP_NOZORDER);
+            ShowWindow(j, SW_SHOW);
+            SetForegroundWindow(j);
+            MSG m;
+            while (GetMessageW(&m, nullptr, 0, 0) > 0)
+            {
+                if (IsDialogMessageW(j, &m)) continue;
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+    }
+}
+
+void DesempenhoAbrirJanela()
+{
+    std::lock_guard lock(g_abrir);
+    if (HWND j = desj::g_janelaD) { ShowWindow(j, SW_RESTORE); SetForegroundWindow(j); return; }
+    std::thread(desj::Rodar).detach();
 }

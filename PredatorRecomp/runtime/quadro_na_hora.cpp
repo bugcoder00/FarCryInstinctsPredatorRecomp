@@ -19,6 +19,7 @@
 //    padrao no jogo (FCRECOMP_QUADRONAHORA=1 liga para testar).
 // FCRECOMP_QUADRONAHORA=0/1 desliga/liga. FCRECOMP_QUADROLOG=1 anota a cada ~2 s (ritmo, trocas, passos atrasados).
 #include "guest.h"
+#include "desempenho.h"
 #include "perf.h"
 #include <windows.h>
 #include <algorithm>
@@ -132,10 +133,9 @@ void QuadroNaHoraEsperar()
 // Limite da espera 12 ms (FCRECOMP_DESENHOLIMITE=ms): com 30 ms a espera chegava a ~20 ms e perdia um vblank a cada ~2 s
 // (trocas a cada 33,9 ms, picos de 50); com 12 ms o ritmo fica como o original (33,3 ms) e ~10% dos quadros passam do
 // limite e desenham o passo anterior (como antes). Roteiro 2026-11-25_14-10, leitura -> Present: ~53 -> 31-38 ms.
-// FCRECOMP_DESENHONOVO=0 desliga.
+// FCRECOMP_DESENHONOVO=0 desliga (ou a opcao perf_desenho_espera, janela F2 > DESEMPENHO; desempenho.h).
 namespace
 {
-    const bool g_desenhoNovo = !getenv("FCRECOMP_DESENHONOVO") || atoi(getenv("FCRECOMP_DESENHONOVO")) != 0;
     std::mutex g_dm;
     std::condition_variable g_dcv;
     uint64_t g_passos = 0, g_passos4 = 0;   // passos comecados / que montaram a camera
@@ -164,7 +164,7 @@ void QuadroPasso4()
 // camera_tardia.cpp: thread de desenho vai copiar a camera no comeco do quadro dela
 void QuadroDesenhoComeco()
 {
-    if (!g_desenhoNovo) return;
+    if (!desemp::DesenhoEspera()) return;
     // So a 30 FPS (27/11): a espera foi medida a 30, onde cabe na folga de ~20 ms antes do Present. A 60/45 FPS o
     // quadro inteiro tem 16,7/22 ms: com a thread de desenho esperando ~9 ms pelo passo do jogo, passo + desenho em
     // fila passavam de 16,7 ms numa maquina rapida, perdiam o vblank e o jogo ficava em 30 FPS fixo (1.0.1, RTX 5080;

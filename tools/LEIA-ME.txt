@@ -1,4 +1,4 @@
-FAR CRY INSTINCTS PREDATOR RECOMP 1.0.1
+FAR CRY INSTINCTS PREDATOR RECOMP 1.0.2
 =======================================
 
 Versao para PC de Far Cry Instincts Predator (Xbox 360), feita por recompilacao estatica.
@@ -37,6 +37,9 @@ COMO JOGAR
    "16:9 com barras pretas" mostra o jogo como o original, sem esticar, com faixas pretas nos lados.
    O botao Salvar guarda as opcoes sem abrir o jogo.
    "Sombras" alta ou muito alta deixa as sombras bem mais definidas; a alta pesa pouco.
+   Na aba OUTROS (e no jogo, F2 > DESEMPENHO) ficam as mudancas de desempenho da 1.0.1, uma por caixa.
+   Deixe todas ligadas: algumas ja se ajustam sozinhas a sua placa de video (Intel ou AMD/NVIDIA). Se o jogo
+   estiver menos fluido, desligue uma de cada vez e compare o FPS no mesmo lugar.
 
 EDITOR DE MAPAS: escolha MAP EDITOR no menu principal do jogo. O editor e o PredatorEditor.exe (que fica
 junto do PredatorGame.exe e e aberto sozinho pelo menu); "EXIT EDITOR" volta para o jogo. Ele usa o ige.xex e o
@@ -92,7 +95,8 @@ TECLAS DURANTE O JOGO
 F1          configurar controles (para trocar uma tecla: clique no campo e aperte a tecla, o botao
             do mouse ou gire a roda; clique direito no campo deixa sem tecla; se a tecla ja estava
             em outra acao, ela sai de la: aquele campo pisca vermelho e fica sem tecla)
-F2          opcoes de video (mudam na hora e ficam gravadas no opcoes.ini)
+F2          opcoes de video (mudam na hora e ficam gravadas no opcoes.ini); o botao DESEMPENHO
+            abre as opcoes de desempenho
 F3          soltar/prender o mouse na janela
 + e -       sensibilidade do mouse
 Alt+Enter   tela cheia / janela
@@ -169,4 +173,4 @@ controles.ini      controles
 fcrecomp_log.txt   registro (mande junto quando relatar um problema)
 
                                    Autor: bugcoder00
-                                      Versao 1.0.1
+                                      Versao 1.0.2

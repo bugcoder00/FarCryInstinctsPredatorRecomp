@@ -2,6 +2,7 @@
 #include "diag.h"
 #include "thread.h"
 #include "opcoes.h"
+#include "desempenho.h"
 #include "iso.h"
 #include <windows.h>
 #include <filesystem>
@@ -41,6 +42,15 @@ void Log(const char* fmt, ...)
     std::lock_guard lock(g_logMutex);
     printf("%s\n", buf);
     if (g_logFile) { fprintf(g_logFile, "%s\n", buf); fflush(g_logFile); }
+}
+
+// troca de programa (xam.cpp): o processo novo continua o mesmo fcrecomp_log.txt (abre em "a"); este para de escrever
+// nele antes de abrir o novo, para nenhuma linha atrasada dele cair por cima do que o novo ja escreveu
+void LogSoltarArquivo()
+{
+    std::lock_guard lock(g_logMutex);
+    if (g_logFile && g_logFile != stdout) fclose(g_logFile);
+    g_logFile = nullptr;
 }
 
 // Saida do programa: TerminateProcess em vez de ExitProcess. O ExitProcess mata as outras threads no meio do que
@@ -456,7 +466,10 @@ static int MainPrograma(int argc, char** argv)
     // teste de LAN com duas copias no mesmo PC (PREDATOR_LAN_IP, rede.cpp): cada uma com o seu registro
     std::string nomeLog = "fcrecomp_log.txt";
     if (const char* lan = getenv("PREDATOR_LAN_IP")) nomeLog = std::string("fcrecomp_log_lan_") + (strrchr(lan, '.') ? strrchr(lan, '.') + 1 : lan) + ".txt";
-    g_logFile = fopen((exeDir / nomeLog).string().c_str(), "w");
+    // 1.0.2 (issue #22): ao voltar ao menu principal o jogo se reabre (xam.cpp) e o processo novo apagava o log da
+    // partida (so sobrava em fcrecomp_log_antes_reinicio.txt). Agora o processo reaberto continua o mesmo arquivo.
+    g_logFile = fopen((exeDir / nomeLog).string().c_str(), reinicio ? "a" : "w");
+    if (g_logFile && reinicio) fprintf(g_logFile, "\n==================== jogo reaberto (troca de programa) ====================\n");
 
     g_trace = getenv("FCRECOMP_TRACE") != nullptr;
     SetUnhandledExceptionFilter(CrashHandler);
@@ -486,6 +499,8 @@ static int MainPrograma(int argc, char** argv)
         Log("[opcoes] %s: fxaa %d msaa %d smaa %d escala %d fsr %d nitidez %d sombras %d filtro %d distancia %d detalhe %d ao %d fps %d hdr %d hdr_falso %d formato %d fov %d mira %d",
             o.modoTeste ? "teste" : "opcoes.ini", o.antisserrilhado, o.msaa, o.smaa, o.escala, o.fsr, o.fsrNitidez, o.sombras, o.filtroTextura,
             o.distancia, o.detalhe, o.ao, o.fps, o.autoHdr ? 1 : 0, o.hdrFalso ? 1 : 0, o.formato, o.fov, o.mira);
+        char perfUso[16]; desemp::EmUso(perfUso);   // desempenho.h (janela F2 > DESEMPENHO), na ordem da janela
+        Log("[opcoes] desempenho %s (1 = como na 1.0.1)", perfUso);
     }
     Log("jogos salvos: %s (perfil %s)", g_saveDir.string().c_str(), OpcoesAtuais().perfil.empty() ? "principal" : OpcoesAtuais().perfil.c_str());
 

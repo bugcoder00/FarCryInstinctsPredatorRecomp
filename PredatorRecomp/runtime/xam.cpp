@@ -187,6 +187,8 @@ KFUNC(XamLoaderLaunchTitle)
     std::wstring antiga = GetCommandLineW();
     size_t fim = antiga[0] == L'"' ? antiga.find(L'"', 1) + 1 : antiga.find(L' ');
     std::wstring cmd = L"\"" + exe + L"\"" + (fim == std::wstring::npos || fim > antiga.size() ? L"" : antiga.substr(fim));
+    void LogSoltarArquivo();   // main.cpp: daqui em diante so o processo novo escreve no fcrecomp_log.txt
+    LogSoltarArquivo();
     if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi))
     {
         AllowSetForegroundWindow(pi.dwProcessId);   // a janela nova pode vir para a frente

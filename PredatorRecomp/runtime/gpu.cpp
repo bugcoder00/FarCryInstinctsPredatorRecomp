@@ -22,6 +22,7 @@ std::atomic<uint64_t> g_missionStartFrame{ 0 };   // quadro em que a fase comeco
 #include "thread.h"
 #include "render.h"
 #include "opcoes.h"
+#include "desempenho.h"
 #include "xenos_draw.h"
 #include <windows.h>
 #include <dwmapi.h>
@@ -440,7 +441,8 @@ namespace
     // FCRECOMP_REGSUMAUM=1 volta ao antigo.
     void WriteRegisters(uint32_t first, uint32_t src, uint32_t n)
     {
-        static const bool umAUm = getenv("FCRECOMP_REGSUMAUM") != nullptr || getenv("FCRECOMP_NANLOG") != nullptr || kGpuLogEnv;
+        static const bool umAUmEnv = getenv("FCRECOMP_REGSUMAUM") != nullptr || getenv("FCRECOMP_NANLOG") != nullptr || kGpuLogEnv;
+        const bool umAUm = umAUmEnv || !desemp::Atalhos();   // perf_atalhos (janela F2 > DESEMPENHO)
         first &= 0xFFFF;
         const uint32_t last = first + n;
         if (umAUm || g_logRegsAfterScratch > 0 || last > 0x10000 || (first < REG_SCRATCH_REG0 + 8 && last > REG_SCRATCH_REG0))
@@ -562,7 +564,8 @@ namespace
     void LoadShader(uint32_t type, uint32_t guestAddr, uint32_t sizeDwords)
     {
         if (type > 1 || sizeDwords == 0 || sizeDwords > 0x10000) return;
-        static const bool semAtalho = getenv("FCRECOMP_SHADERSEMATALHO") != nullptr;
+        static const bool semAtalhoEnv = getenv("FCRECOMP_SHADERSEMATALHO") != nullptr;
+        const bool semAtalho = semAtalhoEnv || !desemp::Atalhos();   // perf_atalhos (janela F2 > DESEMPENHO)
         const uint64_t chaveIm = ((uint64_t)guestAddr << 32) ^ ((uint64_t)sizeDwords << 1) ^ type;
         const uint8_t* cru = G(guestAddr);
         if (!semAtalho)
@@ -2163,7 +2166,7 @@ HWND GetGameWindow() { return g_window; }
 // na placa, ate ~12 ms. Volta true se vale perguntar de novo. Veja AtenderPedidoOclusao.
 bool OclusaoEsperarResposta(uint32_t reg)
 {
-    static const bool desligado = getenv("FCRECOMP_OCLUSAOSEMESPERA") != nullptr;
+    const bool desligado = !desemp::OclusaoEspera();   // FCRECOMP_OCLUSAOSEMESPERA ou perf_oclusao_espera (janela F2 > DESEMPENHO)
     static const bool quadroAberto = getenv("FCRECOMP_OCLUSAOESPERA2") != nullptr;   // teste: espera tambem a caixa do quadro aberto
     if (desligado || !g_drawReady || !OclusaoAdiar()) return false;
     // Teto por quadro do jogo (25/11): na selva da 02_native o jogo pergunta ~28 vezes por quadro e cada espera ia ate a

@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(PredatorRecomp
-    VERSION 1.0.1
+    VERSION 1.0.2
     DESCRIPTION "Recompilador estatico de CPU e GPU (ferramenta CLI)"
     LANGUAGES CXX)
 

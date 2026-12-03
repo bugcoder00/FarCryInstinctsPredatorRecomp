@@ -1,5 +1,6 @@
 // Renderizador DirectX 12: dispositivo, swapchain, quadros, memoria de upload, descritores e DXC
 #include "opcoes.h"
+#include "desempenho.h"
 #include "placas_video.h"
 #include "perf.h"
 #include "render.h"
@@ -12,6 +13,7 @@ std::wstring SaveStateAviso(ULONGLONG agora, float& alfa);   // save_state.cpp: 
 #include <mutex>
 #include <cmath>
 #include <algorithm>
+int ModoFps();   // gpu.cpp: 0 = 30, 1 = 60, 2 = sem limite, 3 = 45 (registro do desempenho)
 
 namespace xdraw { void PedirNovaEscala(); }   // xenos_draw.cpp: resolucao interna (com FSR depende do tamanho da janela)
 
@@ -1157,6 +1159,12 @@ float4 ps(VSOut i) : SV_Target
                 char name[128];
                 WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr);
                 Log("[render] DirectX 12 em: %s", name);
+                // 1.0.2 (issue #22): o vertex shader generico e o envio parcial passam a depender da placa (desempenho.h)
+                desemp::g_placaIntel = desc.VendorId == 0x8086 ? 1 : 0;
+                desemp::g_placaIntegrada = desc.DedicatedVideoMemory < 512ull * 1024 * 1024 ? 1 : 0;   // como em placas_video.cpp
+                Log("[desempenho] placa %s%s: vertex shader generico %s, envio parcial %s", desemp::g_placaIntel ? "Intel" : "nao Intel",
+                    desemp::g_placaIntegrada ? " integrada" : " dedicada", desemp::VsGenerico() ? "ligado" : "desligado",
+                    desemp::EnvioParcial() ? "ligado" : "desligado");
             }
             adapter.As(&g_adapter3);
         }
@@ -1815,6 +1823,32 @@ float4 ps(VSOut i) : SV_Target
         // contador de FPS e ms (canto de cima, a esquerda) e aviso das teclas F1/F2/F3 (12 s no comeco do jogo, em cima,
         // no meio) dentro do retangulo da imagem (vx, vy, vw, vh: com barras pretas fica dentro da imagem). jogo = imagem
         // do jogo (false na tela de "preparando os graficos", que vem do PresentPixels)
+        // Registro do desempenho (teste das mudancas da 1.0.1, janela F2 > DESEMPENHO; desempenho.h): a cada 10 s de jogo,
+        // uma linha "[desempenho]" no log com o FPS medio, o quadro mais longo, a variacao do tempo dos quadros (desvio) e
+        // quantos passaram de 25 ms, com as opcoes ligadas (1) ou desligadas (0) na ordem da janela. Quem testa manda o log.
+        void RegistroDesempenho(const Opcoes&)
+        {
+            static double ultimo = 0, ini = 0, soma = 0, soma2 = 0, maior = 0;
+            static int n = 0, longos = 0;
+            const double agora = perf::Now();
+            if (ultimo > 0 && agora - ultimo < 1000)   // pausa longa (carregamento, janela parada): recomeca
+            {
+                const double d = agora - ultimo;
+                soma += d; soma2 += d * d; maior = std::max(maior, d); n++;
+                if (d > 25) longos++;
+            }
+            else ini = agora;
+            ultimo = agora;
+            if (agora - ini < 10000 || n < 10) return;
+            const double media = soma / n, desvio = std::sqrt(std::max(0.0, soma2 / n - media * media));
+            char op[desemp::N + 1] = {};
+            desemp::EmUso(op);
+            static const int alvo[] = { 30, 60, 0, 45 };   // ModoFps (gpu.cpp): limite valendo (0 = sem limite)
+            Log("[desempenho] %.1f FPS, quadro mais longo %.1f ms, desvio %.2f ms, %d quadros acima de 25 ms (opcoes %s, limite %d FPS)",
+                1000.0 / media, maior, desvio, longos, op, alvo[std::clamp(ModoFps(), 0, 3)]);
+            ini = agora; soma = soma2 = maior = 0; n = longos = 0;
+        }
+
         void TextosDesenhar(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE rtv, float vx, float vy, float vw, float vh, bool jogo)
         {
             if (!g_textoPso || vh < 100) return;
@@ -1832,6 +1866,7 @@ float4 ps(VSOut i) : SV_Target
                 swprintf(contador, 64, L"%.0f FPS  |  %.1f ms", fps, (double)(agora - t0) / imagens);
                 imagens = 0; t0 = agora;
             }
+            if (jogo) RegistroDesempenho(o);
             if (o.mostrarFps && contador[0])
                 if (CamadaPreparar(list, g_contador, contador, L"000 FPS  |  000.0 ms", std::max(11, (int)(15 * esc + 0.5f)), 1.0f, RGB(236, 196, 92)))
                     CamadaDesenhar(list, rtv, g_contador, vx + 10 * esc, vy + 10 * esc);

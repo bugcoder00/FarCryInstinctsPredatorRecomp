@@ -1,4 +1,4 @@
-FAR CRY INSTINCTS PREDATOR RECOMP 1.0.1
+FAR CRY INSTINCTS PREDATOR RECOMP 1.0.2
 =======================================
 
 PC version of Far Cry Instincts Predator (Xbox 360), made by static recompilation.
@@ -37,6 +37,9 @@ HOW TO PLAY
    "16:9 with black bars" shows the game like the original, without stretching, with black bars on the sides.
    The Save button stores the options without opening the game.
    "Shadows" high or very high makes shadows much sharper; high costs little.
+   The OTHER tab (and in game, F2 > PERFORMANCE) has the 1.0.1 performance changes, one per box.
+   Leave them all on: some already adjust themselves to your graphics card (Intel or AMD/NVIDIA). If the game
+   is less smooth, turn them off one at a time and compare the FPS in the same place.
 
 MAP EDITOR: choose MAP EDITOR in the game's main menu. The editor is PredatorEditor.exe (it sits next
 to PredatorGame.exe and is opened by the menu by itself); "EXIT EDITOR" goes back to the game. It uses
@@ -92,7 +95,8 @@ KEYS DURING THE GAME
 F1          controller settings (to change a key: click the field and press the key, the mouse
             button or turn the wheel; right click on the field leaves it empty; if the key was already
             used by another action it moves: that field flashes red and is left empty)
-F2          video options (they change right away and are saved in opcoes.ini)
+F2          video options (they change right away and are saved in opcoes.ini); the PERFORMANCE
+            button opens the performance options
 F3          release/capture the mouse in the window
 + and -     mouse sensitivity
 Alt+Enter   full screen / window
@@ -169,4 +173,4 @@ controles.ini      controls
 fcrecomp_log.txt   log (send it along when reporting a problem)
 
                                    Author: bugcoder00
-                                     Version 1.0.1
+                                     Version 1.0.2

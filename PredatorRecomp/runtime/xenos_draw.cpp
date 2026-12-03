@@ -22,6 +22,7 @@ static const bool g_statsOn = std::getenv("FCRECOMP_STATS") != nullptr;   // est
 #include "xenos_translate.h"
 #include "icones_teclado.h"
 #include "opcoes.h"
+#include "desempenho.h"
 #include "render.h"
 #include "guest.h"
 #include "iso.h"
@@ -704,7 +705,9 @@ namespace xdraw
                 g_fundoFila = std::move(tarefas);
                 g_fundoProx = 0; g_fundoFeitas = 0;
                 g_fundoInicio = perf::Now();
-                const int n = std::clamp((int)std::thread::hardware_concurrency() - 2, 1, 6);
+                // 1.0.2 (issue #22): numa placa integrada a CPU e a GPU dividem a mesma energia (notebook de 15 W); 6 threads
+                // compilando no fundo tiravam clock da GPU (i5-1334U: ate 20% menos FPS enquanto o fundo trabalhava). La, 2.
+                const int n = std::clamp((int)std::thread::hardware_concurrency() - 2, 1, desemp::g_placaIntegrada == 1 ? 2 : 6);
                 for (int i = 0; i < n; i++)
                     g_fundo.emplace_back([n] {
                         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
@@ -2709,7 +2712,8 @@ float ps(float4 pos : SV_Position) : SV_Depth { return depthTex.Load(int3(int2(p
         // preenche nao precisam mais de compilacao no meio do jogo. Medido sem receita e com o driver frio: compilacao
         // no jogo 53 s -> 22 s, imagem parada 4,7 s -> 1,8 s; pipelines custam o mesmo (~75 ms). Implica o generico.
         // FCRECOMP_SEMVSATRIB=1 volta ao VS traduzido por variante.
-        bool VsAtributoLigado() { static const bool on = getenv("FCRECOMP_SEMVSATRIB") == nullptr; return on; }
+        // (ou a opcao perf_vs_generico, launcher/janela F2 > DESEMPENHO; vale ao abrir o jogo: desempenho.h)
+        bool VsAtributoLigado() { return desemp::VsGenerico(); }
         bool VsGenericoLigado() { static const bool on = getenv("FCRECOMP_VSGENERICO") != nullptr || VsAtributoLigado(); return on; }
         constexpr uint64_t VS_GENERICO = 0x47454E4552494331ull;
         std::once_flag g_moldesVsUma;
@@ -3053,8 +3057,8 @@ float ps(float4 pos : SV_Position) : SV_Depth { return depthTex.Load(int3(int2(p
         }
 
         double t0 = perf::Now();
-        if (getenv("FCRECOMP_PREPARARANTES")) SetWarmStatus(TR("preparando os shaders do jogo (so na primeira vez)", "preparing the game's shaders (first time only)"));
-        struct Etapa { bool antes = getenv("FCRECOMP_PREPARARANTES") != nullptr; Etapa() { if (antes) g_warmEtapa = ETAPA_SHADERS_JOGO; }
+        if (!desemp::PrepararFundo()) SetWarmStatus(TR("preparando os shaders do jogo (so na primeira vez)", "preparing the game's shaders (first time only)"));
+        struct Etapa { bool antes = !desemp::PrepararFundo(); Etapa() { if (antes) g_warmEtapa = ETAPA_SHADERS_JOGO; }
                        ~Etapa() { if (antes) g_warmEtapa = ETAPA_NADA; } } etapa;
         // 1) microcode de cada pixel shader (hash igual ao do gpu.cpp: FNV-1a dos bytes de cada palavra)
         std::vector<std::pair<uint64_t, std::vector<uint32_t>>> itens;
@@ -3091,7 +3095,7 @@ float ps(float4 pos : SV_Position) : SV_Depth { return depthTex.Load(int3(int2(p
         // (WarmUp chama isto depois de preparar o que a receita usa); threads de prioridade baixa. Um shader pedido
         // pelo jogo antes de sair daqui e compilado na hora, como sem o preparo; o shadercache em disco aguenta duas
         // threads com o mesmo shader. FCRECOMP_PREPARARANTES=1: tudo antes de abrir, com a tela de preparacao (antigo).
-        static const bool antes = getenv("FCRECOMP_PREPARARANTES") != nullptr;
+        static const bool antes = !desemp::PrepararFundo();   // FCRECOMP_PREPARARANTES ou perf_preparar_fundo = 0
         auto compilar = [hlsls = std::move(hlsls), deVertice = std::move(deVertice), nItens = itens.size(), nVs, t0, msTraducao,
                          marcaTxt = std::string(marca), MARCA](bool fundo) {
             const unsigned cores = std::max(2u, std::thread::hardware_concurrency());
@@ -3372,7 +3376,7 @@ float ps(float4 pos : SV_Position) : SV_Depth { return depthTex.Load(int3(int2(p
     {
         // o preparo (todos os shaders do disco) compila em segundo plano depois do que a receita usa; com
         // FCRECOMP_PREPARARANTES, antes de tudo (como era)
-        static const bool prepararAntes = getenv("FCRECOMP_PREPARARANTES") != nullptr;
+        static const bool prepararAntes = !desemp::PrepararFundo();
         if (prepararAntes) PrepararShadersDoJogo();
         AplicarReceita();
         struct PreparoNoFim { ~PreparoNoFim() { if (!prepararAntes) PrepararShadersDoJogo(); } } preparoNoFim;
@@ -4281,7 +4285,8 @@ float4 ps(V i) : SV_Target { return float4(lerp(a.Sample(s, i.uv).rgb, b.Sample(
 
         ETAPA(1);
         // envio parcial a placa a cada N desenhos (render::EnviarParcial). FCRECOMP_ENVIOPARCIAL=N muda (0 = so no Present)
-        if (static const uint32_t envioCada = [] { const char* e = getenv("FCRECOMP_ENVIOPARCIAL"); return e ? (uint32_t)atoi(e) : 400u; }();
+        // (ou a opcao perf_envio_parcial, janela F2 > DESEMPENHO: 400 ou 0, vale na hora)
+        if (const uint32_t envioCada = desemp::EnvioParcial();
             envioCada && g_drawsThisFrame >= (g_proximoEnvio ? g_proximoEnvio : envioCada))
         {
             if (render::EnviarParcial()) { ForgetBoundState(); g_proximoEnvio = g_drawsThisFrame + envioCada; }
@@ -4392,8 +4397,9 @@ float4 ps(V i) : SV_Target { return float4(lerp(a.Sample(s, i.uv).rgb, b.Sample(
         // de CPU de cada desenho; na selva da 02_native ~2900 desenhos por quadro). Nao reusa tabela com imagem da tela
         // (scaledMask: o antisserrilhado da cena e decidido nessa montagem) nem com depuracoes que registram por slot.
         // FCRECOMP_SEMREUSOTEX=1 monta sempre (como antes).
-        static const bool semReuso = getenv("FCRECOMP_SEMREUSOTEX") != nullptr || getenv("FCRECOMP_CAPTURATEX") != nullptr ||
-                                     getenv("FCRECOMP_GAMALOG") != nullptr || getenv("FCRECOMP_MIPLOG") != nullptr;
+        static const bool semReusoEnv = getenv("FCRECOMP_SEMREUSOTEX") != nullptr || getenv("FCRECOMP_CAPTURATEX") != nullptr ||
+                                        getenv("FCRECOMP_GAMALOG") != nullptr || getenv("FCRECOMP_MIPLOG") != nullptr;
+        const bool semReuso = semReusoEnv || !desemp::Atalhos();   // perf_atalhos (janela F2 > DESEMPENHO)
         TabelaTexturas& tab = g_tabAnterior;
         uint32_t chave[3 + 32 * 6];
         uint32_t tamChave = 0;
@@ -4405,7 +4411,8 @@ float4 ps(V i) : SV_Target { return float4(lerp(a.Sample(s, i.uv).rgb, b.Sample(
         const bool podeReusar = !semReuso && AoVivoValor("TEXLOG").empty() && !diag::Capturing(diag::CurrentFrame());
         bool reusar = podeReusar && tab.tam == tamChave && tab.serial == serialTab && tab.resolves == g_resolvesFeitos &&
                       !memcmp(tab.chave, chave, tamChave * 4);
-        static const bool soAnterior = getenv("FCRECOMP_TABSOANTERIOR") != nullptr;
+        static const bool soAnteriorEnv = getenv("FCRECOMP_TABSOANTERIOR") != nullptr;
+        const bool soAnterior = soAnteriorEnv || !desemp::Atalhos();
         uint64_t hashTab = 0;
         if (podeReusar && !soAnterior)
         {
@@ -5077,8 +5084,21 @@ float4 ps(V i) : SV_Target { return float4(lerp(a.Sample(s, i.uv).rgb, b.Sample(
         // pintada por cima dela. Depois de cada desenho dessa grama, o mesmo desenho de novo so na profundidade (sem
         // cor, sem mistura), com o alpha test em 0,5: a parte firme das folhas passa a esconder o que vem depois atras
         // dela; as bordas suaves continuam como estavam. FCRECOMP_GRAMAPROF=0 desliga.
-        if (static const bool gramaProf = [] { const char* e = getenv("FCRECOMP_GRAMAPROF"); return !e || atoi(e) != 0; }();
-            gramaProf && depth && info.ps.hash == 0x62EBA53F580D516Dull && alphaTest && colorMask && !(depthControl & 4) && (depthControl & 2))
+        // (ou a opcao perf_grama_prof, janela F2 > DESEMPENHO, vale na hora)
+        // 1.0.2 (issue #22): a segunda passada custava 5 a 20% de FPS em toda area com mato, em todos os mapas. Agora so
+        // roda quando a cachoeira foi desenhada nos ultimos ~2 s (a grama vem antes dela no quadro, por isso o quadro
+        // anterior); no primeiro quadro em que ela aparece a grama ainda sai sem a passada, um quadro so. O mesmo ps sem
+        // mistura (00010001) aparece em outros mapas (26_shantynight): so conta o desenho misturado.
+        static uint64_t s_cachoeiraQuadro = 0;   // ultimo quadro com a cachoeira (0 = nenhum)
+        if (info.ps.hash == 0x1C464AAA805DD800ull && key.blend != 0x00010001)
+        {
+            if (!s_cachoeiraQuadro || g_frameNumber + 1 - s_cachoeiraQuadro >= 120)
+                Log("[grama] segunda passada ligada (quadro %llu: vs %016llX blend %08X)", (unsigned long long)g_frameNumber,
+                    (unsigned long long)info.vs.hash, key.blend);
+            s_cachoeiraQuadro = g_frameNumber + 1;
+        }
+        const bool cachoeiraPerto = s_cachoeiraQuadro && g_frameNumber + 1 - s_cachoeiraQuadro < 120;
+        if (desemp::GramaProf() && cachoeiraPerto && depth && info.ps.hash == 0x62EBA53F580D516Dull && alphaTest && colorMask && !(depthControl & 4) && (depthControl & 2))
         {
             PsoKey kp = key;
             kp.blend = 0x00010001;           // sem mistura

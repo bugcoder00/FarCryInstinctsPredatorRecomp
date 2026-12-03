@@ -70,6 +70,16 @@ struct Opcoes
     bool saveState = true;             // teclas de salvar/carregar o estado ligadas
     int saveStateSalvar = 0x74;        // tecla que salva (VK; uma de SAVESTATE_TECLAS): F5
     int saveStateCarregar = 0x78;      // tecla que carrega: F9
+    // desempenho (teste das mudancas da 1.0.1; janela F2 > DESEMPENHO e aba OUTROS do launcher; desempenho.h). true = como
+    // na 1.0.1; false = volta ao jeito da 1.0.0. A variavel FCRECOMP_* de cada uma, se existir, vale mais que a opcao.
+    bool perfDesenhoEspera = true;     // FCRECOMP_DESENHONOVO: a 30 FPS o desenho espera o passo atual (mouse mais rapido)
+    bool perfCameraSemAtraso = true;   // FCRECOMP_CAMTARDIA: camera sem o atraso de um quadro
+    bool perfGramaProf = true;         // FCRECOMP_GRAMAPROF: segunda passada da grama (cachoeira atras da grama, bug 90)
+    bool perfOclusaoEspera = true;     // FCRECOMP_OCLUSAOSEMESPERA: o jogo espera a contagem da oclusao (ate 4 ms por quadro)
+    bool perfEnvioParcial = true;      // FCRECOMP_ENVIOPARCIAL: manda os comandos a placa a cada 400 desenhos
+    bool perfAtalhos = true;           // FCRECOMP_SEMREUSOTEX/TABSOANTERIOR/SHADERSEMATALHO/REGSUMAUM: atalhos da traducao
+    bool perfVsGenerico = true;        // FCRECOMP_SEMVSATRIB: vertex shader generico por atributo (vale ao abrir o jogo)
+    bool perfPrepararFundo = true;     // FCRECOMP_PREPARARANTES: shaders do disco em segundo plano (vale ao abrir o jogo)
     bool modoTeste = false;            // (nao salvo) pasta na linha de comando ou FCRECOMP_*: sem launcher, titulo completo
 };
 

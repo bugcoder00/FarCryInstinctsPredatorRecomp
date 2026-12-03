@@ -8,6 +8,7 @@
 // janela. Visual: faixa do topo, menu lateral sem caixas e o painel da categoria num cartao de cantos arredondados.
 #include "idioma.h"
 #include "opcoes.h"
+#include "desempenho.h"
 #include "controles.h"
 #include "tema.h"
 #include "guest.h"
@@ -34,7 +35,7 @@ void TecladoAbrir(std::wstring titulo, std::wstring descricao, std::wstring padr
                   std::function<void(bool ok, const std::wstring& texto)> fim);   // teclado.cpp
 
 // versao mostrada no titulo do launcher e nas instrucoes (trocar a cada pacote novo)
-#define VERSAO_RECOMP L"1.0.1"
+#define VERSAO_RECOMP L"1.0.2"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "ole32.lib")
@@ -130,6 +131,7 @@ void OpcoesCarregar(const std::filesystem::path& exeDir)
         else if (k == "savestate") g_op.saveState = n != 0;
         else if (k == "savestate_salvar" && SaveStateIndice(n) >= 0) g_op.saveStateSalvar = n;
         else if (k == "savestate_carregar" && SaveStateIndice(n) >= 0) g_op.saveStateCarregar = n;
+        else if (k.rfind("perf_", 0) == 0) { for (int i = 0; i < desemp::N; i++) if (k == desemp::Chave(i)) *desemp::Opcao(g_op, i) = n != 0; }
         else if (k == "idioma") g_op.idioma = v == "pt" ? 0 : v == "en" ? 1 : v == "fr" ? 2 : v == "de" ? 3 : v == "es" ? 4 : v == "it" ? 5 : -1;
     }
     // idioma dos textos do programa: o escolhido no launcher; na primeira vez, o da interface do Windows.
@@ -228,7 +230,12 @@ void OpcoesSalvar()
             "; save state (save/load the state at any time): 1 = keys on; keys by Windows code (savestate_salvar = save, savestate_carregar = load): 116 = F5, 117 = F6, 118 = F7, 119 = F8, 120 = F9, 122 = F11\n")
       << "savestate = " << g_op.saveState << "\n"
       << "savestate_salvar = " << g_op.saveStateSalvar << "\n"
-      << "savestate_carregar = " << g_op.saveStateCarregar << "\n";
+      << "savestate_carregar = " << g_op.saveStateCarregar << "\n"
+      << TR("; desempenho (mudancas da 1.0.1; 1 = ligada, 0 = como na 1.0.0; o VS generico e o envio parcial seguem a placa): desenho do passo atual a 30 FPS, camera sem atraso,\n"
+            ";   segunda passada da grama, espera da oclusao, envio parcial, atalhos da traducao, vertex shader generico e shaders em segundo plano (os dois ultimos ao abrir o jogo)\n",
+            "; performance (the 1.0.1 changes; 1 = on, 0 = like 1.0.0; generic VS and partial submission follow the graphics card): current step drawn at 30 FPS, camera without delay,\n"
+            ";   second grass pass, occlusion wait, partial submission, translation shortcuts, generic vertex shader and background shaders (the last two when the game starts)\n");
+    for (int i = 0; i < desemp::N; i++) f << desemp::Chave(i) << " = " << *desemp::Opcao(g_op, i) << "\n";
 }
 
 namespace
@@ -258,7 +265,9 @@ namespace
         ID_SST_LIGADO = 158, ID_SST_SALVAR = 159, ID_SST_CARREGAR = 165, ID_SST_DICA = 166,
         // save state: topo com o perfil (como na aba TRAPACAS), lista dos estados no disco do perfil e APAGAR
         ID_SST_PERFIL = 167, ID_SST_LISTA = 168, ID_SST_APAGAR = 169,
-        N_IDS = 200,
+        ID_PERF = 200,        // 200..207: caixas das opcoes de desempenho (aba OUTROS; desempenho.h)
+        ID_PERF_TITULO = 210, ID_PERF_AVISO = 211,
+        N_IDS = 220,
     };
 
     using namespace tema;   // cores do menu do jogo e desenho dos controles (tema.h)
@@ -320,7 +329,7 @@ namespace
     std::vector<std::string> PerfisExistentes();
 
     std::wstring DescreverEstePc(bool& atende);
-    bool Caixa(int id) { return id == ID_TELACHEIA || id == ID_VSYNC || id == ID_AUTOHDR || id == ID_HDRFALSO || id == ID_MOSTRARFPS || id == ID_AVISOTECLAS || id == ID_REGISTRO || id == ID_DIRETO || id == ID_SST_LIGADO || (id >= ID_TRAPACA && id < ID_TRAPACA + 6); }
+    bool Caixa(int id) { return id == ID_TELACHEIA || id == ID_VSYNC || id == ID_AUTOHDR || id == ID_HDRFALSO || id == ID_MOSTRARFPS || id == ID_AVISOTECLAS || id == ID_REGISTRO || id == ID_DIRETO || id == ID_SST_LIGADO || (id >= ID_TRAPACA && id < ID_TRAPACA + 6) || (id >= ID_PERF && id < ID_PERF + desemp::N); }
     bool Botao(int id) { return id == ID_PROCURAR || id == ID_ISO || (id >= ID_CONTROLES && id <= ID_SALVAR) || (id >= ID_CAT && id < ID_CAT + N_CAT) || (id >= ID_RENOMEAR && id <= ID_ABRIRSAVE) || id == ID_VISTA_SAVES || id == ID_VISTA_CONQ || id == ID_FILTRO_SAVES || (id >= ID_AVATAR && id <= ID_EXCLUIR_PERFIL) || id == ID_TESTE_SAIDA || id == ID_TESTE_FONE || id == ID_TESTE_MIC; }
 
     HWND Criar(HWND pai, const wchar_t* classe, const wchar_t* texto, DWORD estilo, int x, int y, int w, int h, int id, HFONT fonte = nullptr)
@@ -737,6 +746,7 @@ namespace
         g_op.pularLauncher = g_marcado[ID_DIRETO];
         bool* trapacas[] = { &g_op.trapacaMunicao, &g_op.trapacaAdrenalina, &g_op.trapacaFeral, &g_op.trapacaFases, &g_op.trapacaMapas, &g_op.trapacaInvencivel };
         for (int i = 0; i < 6; i++) *trapacas[i] = g_marcado[ID_TRAPACA + i];
+        for (int i = 0; i < desemp::N; i++) *desemp::Opcao(g_op, i) = g_marcado[ID_PERF + i];
         g_op.saveState = g_marcado[ID_SST_LIGADO];
         g_op.saveStateSalvar = SAVESTATE_TECLAS[std::clamp((int)SendDlgItemMessageW(j, ID_SST_SALVAR, CB_GETCURSEL, 0, 0), 0, SAVESTATE_N_TECLAS - 1)];
         g_op.saveStateCarregar = SAVESTATE_TECLAS[std::clamp((int)SendDlgItemMessageW(j, ID_SST_CARREGAR, CB_GETCURSEL, 0, 0), 0, SAVESTATE_N_TECLAS - 1)];
@@ -2344,6 +2354,10 @@ namespace
             Criar(j, L"BUTTON", TR(L"Mostrar FPS e ms no canto da tela", L"Show FPS and ms in the corner of the screen"), WS_TABSTOP, 24, 670, 536, 24, ID_MOSTRARFPS);
             Criar(j, L"BUTTON", TR(L"Mostrar o aviso das teclas F1, F2 e F3 quando o jogo começa", L"Show the F1, F2 and F3 key hint when the game starts"),
                   WS_TABSTOP, 24, 698, 536, 24, ID_AVISOTECLAS);
+            // desempenho: as mudancas da 1.0.1 uma a uma (desempenho.h; tambem na janela F2 > DESEMPENHO, com as descricoes)
+            Criar(j, L"STATIC", TR(L"DESEMPENHO (TESTE)", L"PERFORMANCE (TEST)"), SS_LEFT, 24, 744, 812, 22, ID_PERF_TITULO);
+            for (int i = 0; i < desemp::N; i++) Criar(j, L"BUTTON", desemp::Nome(i), WS_TABSTOP, 24, 772 + i * 28, 812, 24, ID_PERF + i);
+            Criar(j, L"STATIC", desemp::Aviso(), SS_LEFT, 24, 772 + desemp::N * 28 + 6, 812, 62, ID_PERF_AVISO);
 
             // ---- coluna da direita: perfil, internet, requisitos
             g_criando = CAT_PERFIL;
@@ -2530,6 +2544,7 @@ namespace
                 const bool trapacas[] = { g_op.trapacaMunicao, g_op.trapacaAdrenalina, g_op.trapacaFeral, g_op.trapacaFases, g_op.trapacaMapas, g_op.trapacaInvencivel };
                 for (int i = 0; i < 6; i++) g_marcado[ID_TRAPACA + i] = trapacas[i];
             }
+            for (int i = 0; i < desemp::N; i++) g_marcado[ID_PERF + i] = *desemp::Opcao(g_op, i);
             AtualizarSituacao(j);
             CarregarSaves(j);
             if (g_categoria == CAT_CONQUISTAS) CarregarConquistas(j);
@@ -2838,7 +2853,8 @@ namespace
             if (id == ID_DICA || id == ID_DICA_NET || id == ID_DICA_PERFIL || id == ID_REQ_MIN || id == ID_DICA_AUDIO || id == ID_SST_DICA) cor = TEXTO_FRACO;
             if (id >= ID_TRAPACA_DESC && id < ID_TRAPACA_DESC + 6) cor = TEXTO_FRACO;
             if (id == ID_TRAPACA_DESC + 3 || id == ID_TRAPACA_DESC + 4) cor = AMBAR;   // ficam gravadas no perfil
-            if (id == ID_TRAPACA_AVISO) cor = AMBAR;
+            if (id == ID_TRAPACA_AVISO || id == ID_PERF_TITULO) cor = AMBAR;
+            if (id == ID_PERF_AVISO) cor = TEXTO_FRACO;
             if (id == ID_REQ_PC) cor = g_pcAtende ? VERDE : AMBAR;
             if (id == ID_SITUACAO)
             {
